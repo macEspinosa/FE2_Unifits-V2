@@ -1,0 +1,179 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.\\@]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function getManagedUserData() {
+      let email = request.auth.token.email == null ? "no-email" : request.auth.token.email.lower();
+      let path = /databases/$(database)/documents/managed_users/$(email);
+      return exists(path) ? get(path).data : null;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        (request.auth.token.email != null && 
+         (request.auth.token.email.lower() == "mariaantonette.espinosa@neu.edu.ph" || 
+          request.auth.token.email.lower() == "alyssabernadette.tuliao@neu.edu.ph" ||
+          request.auth.token.email.lower() == "janice.marsep.17@gmail.com" ||
+          request.auth.token.email.lower() == "mariaantonetteespinosa26@gmail.com" ||
+          request.auth.token.email.lower() == "espinosamariaantonette26@gmail.com" ||
+          request.auth.token.email.lower() == "admin@neu.edu.ph")
+        ) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         getUserData(request.auth.uid).role in ['admin', 'superadmin']) ||
+        (getManagedUserData() != null && getManagedUserData().role in ['admin', 'superadmin'])
+      );
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && (
+        (request.auth.token.email != null && 
+         (request.auth.token.email.lower() == "mariaantonette.espinosa@neu.edu.ph" || 
+          request.auth.token.email.lower() == "alyssabernadette.tuliao@neu.edu.ph" ||
+          request.auth.token.email.lower() == "janice.marsep.17@gmail.com" ||
+          request.auth.token.email.lower() == "mariaantonetteespinosa26@gmail.com" ||
+          request.auth.token.email.lower() == "espinosamariaantonette26@gmail.com")
+        ) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         getUserData(request.auth.uid).role == 'superadmin') ||
+        (getManagedUserData() != null && getManagedUserData().role == 'superadmin')
+      );
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'picture', 'role']) && 
+             data.keys().size() <= 5 && 
+             data.name is string && data.name.size() <= 100 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role in ['superadmin', 'admin', 'student'] &&
+             data.picture is string && data.picture.size() <= 500 &&
+             (data.keys().hasAll(['blocked']) ? data.blocked is bool : true);
+    }
+
+    function isValidManagedUser(data) {
+      return data.keys().hasAll(['email', 'role', 'blocked', 'addedAt']) &&
+             data.keys().size() == 4 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role in ['superadmin', 'admin', 'student'] &&
+             data.blocked is bool &&
+             data.addedAt is string;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'category', 'sizes', 'prices', 'imageUrl']) &&
+             data.keys().size() <= 6 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.category in ['college', 'highschool', 'accessories'] &&
+             data.sizes is map &&
+             data.prices is map &&
+             data.imageUrl is string && data.imageUrl.size() <= 500 &&
+             (data.keys().hasAll(['hidden']) ? data.hidden is bool : true);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['studentEmail', 'studentName', 'studentUid', 'items', 'totalAmount', 'status', 'createdAt']) &&
+             data.keys().size() <= 11 &&
+             data.studentEmail is string && data.studentEmail.size() <= 100 &&
+             data.studentName is string && data.studentName.size() <= 100 &&
+             data.studentUid is string && data.studentUid.size() <= 100 &&
+             data.items is list && data.items.size() > 0 &&
+             data.totalAmount is number &&
+             data.status in ['pending', 'approved', 'ready', 'completed', 'cancelled'] &&
+             data.createdAt == request.time &&
+             (data.keys().hasAll(['updatedAt']) ? data.updatedAt == request.time : true) &&
+             (data.keys().hasAll(['pickupDate']) ? (data.pickupDate == null || data.pickupDate is string) : true) &&
+             (data.keys().hasAll(['cancellationReason']) ? data.cancellationReason is string : true) &&
+             (data.keys().hasAll(['hiddenForStudent']) ? data.hiddenForStudent is bool : true);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'read', 'type', 'createdAt']) &&
+             data.keys().size() == 6 &&
+             data.userId is string && data.userId.size() <= 100 &&
+             data.title is string && data.title.size() <= 100 &&
+             data.message is string && data.message.size() <= 500 &&
+             data.read is bool &&
+             data.type in ['order_update', 'system'] &&
+             data.createdAt == request.time;
+    }
+
+    // --- Collections ---
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(incoming()) && incoming().role == 'student';
+      allow update: if (isOwner(userId) && isValidUser(incoming()) && 
+                        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'picture', 'email'])) || 
+                       isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    match /managed_users/{email} {
+      allow read: if isAdmin();
+      allow create, update: if isSuperAdmin() && isValidManagedUser(incoming());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /inventory/{productId} {
+      allow read: if isVerified();
+      allow create, update: if isAdmin() && isValidProduct(incoming()) && isValidId(productId);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isVerified() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidOrder(incoming()) && incoming().studentUid == request.auth.uid && isValidId(orderId);
+      allow update: if isVerified() && (
+        (isAdmin() && isValidOrder(incoming())) || 
+        (isOwner(existing().studentUid) && 
+         incoming().status == 'cancelled' && 
+         existing().status == 'pending' && 
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'cancellationReason']))
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow create: if isAdmin() && isValidNotification(incoming()) && isValidId(notificationId);
+      allow update: if isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isOwner(existing().userId);
+    }
+  }
+}

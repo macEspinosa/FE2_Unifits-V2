@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["superadmin", "admin", "student"] },
+        "blocked": { "type": "boolean" },
+        "picture": { "type": "string" }
+      },
+      "required": ["email", "name", "role", "picture"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Uniform product information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["college", "highschool", "accessories"] },
+        "sizes": { "type": "object", "description": "Size to stock count mapping" },
+        "prices": { "type": "object", "description": "Size to price mapping" },
+        "imageUrl": { "type": "string" },
+        "hidden": { "type": "boolean" }
+      },
+      "required": ["name", "category", "sizes", "prices", "imageUrl"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Student order request",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentEmail": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": { "schema": "CartItem" }
+        },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "ready", "completed", "cancelled"] },
+        "pickupDate": { "type": "string" },
+        "cancellationReason": { "type": "string" },
+        "hiddenForStudent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentEmail", "studentName", "studentUid", "items", "totalAmount", "status", "createdAt"]
+    },
+    "CartItem": {
+      "title": "Cart Item",
+      "description": "Individual item in an order",
+      "type": "object",
+      "properties": {
+        "productName": { "type": "string" },
+        "category": { "type": "string" },
+        "size": { "type": "string" },
+        "price": { "type": "number" },
+        "quantity": { "type": "number" }
+      },
+      "required": ["productName", "category", "size", "price", "quantity"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["order_update", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "read", "type", "createdAt"]
+    },
+    "ManagedUser": {
+      "title": "Managed User",
+      "description": "Pre-assigned roles and access control",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["superadmin", "admin", "student"] },
+        "blocked": { "type": "boolean" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/managed_users/{email}": {
+      "schema": "ManagedUser",
+      "description": "Pre-assigned roles and blocked users"
+    },
+    "/inventory/{productId}": {
+      "schema": "Product",
+      "description": "Inventory items"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Order requests"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "User notifications"
+    }
+  }
+}
